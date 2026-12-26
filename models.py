@@ -1,20 +1,36 @@
 import sqlite3
 from werkzeug.security import generate_password_hash, check_password_hash
-from datetime import datetime
+from datetime import datetime, timedelta
 import os
 
+from seed import seed
+
 class Database:
-    def __init__(self, db_path='parking_system.db'):
-        self.db_path = db_path
-        self.init_db()
+    """SQLite access. The public demo passes `connect`, which gives each visitor their own data."""
+
+    def __init__(self, path, admin_hash=lambda: '!', connect=None):
+        self.path = path
+        self.admin_hash = admin_hash
+        self.connect = connect
 
     def get_connection(self):
-        conn = sqlite3.connect(self.db_path)
+        if self.connect:
+            conn = self.connect()
+        else:
+            if not os.path.exists(self.path):
+                self.create(self.path)
+            conn = sqlite3.connect(self.path)
         conn.row_factory = sqlite3.Row
+        conn.execute('PRAGMA foreign_keys = ON')
         return conn
 
-    def init_db(self):
-        conn = self.get_connection()
+    def create(self, path, when=None):
+        """A new database with sample data in it."""
+        conn = sqlite3.connect(path)
+        self.init_db(conn, when)
+        conn.close()
+
+    def init_db(self, conn, when=None):
         cursor = conn.cursor()
         
         # Create users table
@@ -71,19 +87,7 @@ class Database:
         
         conn.commit()
         
-        # Create default admin user if not exists
-        cursor.execute('SELECT COUNT(*) FROM users WHERE role = "admin"')
-        admin_count = cursor.fetchone()[0]
-        
-        if admin_count == 0:
-            admin_password = generate_password_hash('admin123')
-            cursor.execute('''
-                INSERT INTO users (username, email, password_hash, role) 
-                VALUES (?, ?, ?, ?)
-            ''', ('admin', 'admin@parking.com', admin_password, 'admin'))
-            conn.commit()
-        
-        conn.close()
+        seed(conn, self.admin_hash(), when)
 
 class User:
     def __init__(self, db):
@@ -114,6 +118,12 @@ class User:
         conn.close()
         return user
     
+    def get_user_by_id(self, user_id):
+        conn = self.db.get_connection()
+        user = conn.execute('SELECT * FROM users WHERE id = ?', (user_id,)).fetchone()
+        conn.close()
+        return user
+
     def verify_password(self, user, password):
         return check_password_hash(user['password_hash'], password)
     
@@ -186,6 +196,11 @@ class ParkingLot:
         cursor = conn.cursor()
         
         try:
+            # A bay with a car in it can't be removed
+            cursor.execute("SELECT COUNT(*) FROM parking_spots WHERE lot_id = ? AND spot_number > ? AND status = 'O'", (lot_id, max_spots))
+            if cursor.fetchone()[0]:
+                return False
+
             # Get current spot count
             cursor.execute('SELECT COUNT(*) as current_spots FROM parking_spots WHERE lot_id = ?', (lot_id,))
             current_spots = cursor.fetchone()['current_spots']
@@ -282,9 +297,11 @@ class ParkingSpot:
         cursor = conn.cursor()
         
         try:
-            # Update spot status
-            cursor.execute('UPDATE parking_spots SET status = "O" WHERE id = ?', (spot_id,))
-            
+            # Take the bay only if it is still free, so two people can't get the same one
+            cursor.execute("UPDATE parking_spots SET status = 'O' WHERE id = ? AND status = 'A'", (spot_id,))
+            if cursor.rowcount != 1:
+                return False
+
             # Create reservation
             cursor.execute('''
                 INSERT INTO reservations (spot_id, user_id, status)
@@ -315,10 +332,11 @@ class ParkingSpot:
             
             reservation = cursor.fetchone()
             if not reservation:
-                return False
+                return None
             
             # Calculate hours parked (minimum 1 hour)
-            parking_time = datetime.now()
+            # SQLite's CURRENT_TIMESTAMP is UTC, so compare with UTC
+            parking_time = datetime.utcnow()
             start_time = datetime.fromisoformat(reservation['parking_timestamp'].replace('Z', ''))
             hours_parked = max(1, (parking_time - start_time).total_seconds() / 3600)
             total_cost = hours_parked * reservation['price_per_hour']
@@ -333,13 +351,13 @@ class ParkingSpot:
             ''', (total_cost, spot_id, user_id))
             
             # Update spot status
-            cursor.execute('UPDATE parking_spots SET status = "A" WHERE id = ?', (spot_id,))
+            cursor.execute("UPDATE parking_spots SET status = 'A' WHERE id = ?", (spot_id,))
             
             conn.commit()
             return total_cost
         except Exception as e:
             conn.rollback()
-            return False
+            return None
         finally:
             conn.close()
 
@@ -390,3 +408,15 @@ class Reservation:
         reservations = cursor.fetchall()
         conn.close()
         return reservations
+
+    def daily_takings(self, days=14):
+        """Money taken per day, oldest first, with empty days filled in."""
+        conn = self.db.get_connection()
+        rows = dict(conn.execute("""
+            SELECT date(leaving_timestamp), SUM(parking_cost) FROM reservations
+            WHERE status = 'completed' GROUP BY 1
+        """).fetchall())
+        conn.close()
+        today = datetime.utcnow().date()
+        window = [today - timedelta(days=d) for d in range(days - 1, -1, -1)]
+        return [{'day': d, 'total': rows.get(d.isoformat()) or 0} for d in window]
