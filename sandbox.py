@@ -43,11 +43,6 @@ def fingerprint():
     return hashlib.sha256(read_cookie().encode()).hexdigest()
 
 
-def reset():
-    close()
-    g.sandbox_reset = True
-
-
 def signer():
     return URLSafeSerializer(current_app.secret_key, salt='sandbox')
 
@@ -129,14 +124,14 @@ def apply(db, changes):
 
 
 def save(response):
-    if g.get('sandbox_reset'):
-        write_cookie(response, '')
-    elif 'sandbox' in g and (request.method not in ('GET', 'HEAD') or not g.sandbox['known']):
+    # Some changes come from plain links (book, cancel, delete), and those always end in a redirect.
+    changed = request.method not in ('GET', 'HEAD') or response.status_code in (302, 303)
+    if 'sandbox' in g and (changed or not g.sandbox['known']):
         current_app.extensions['sandbox'][1]()
         value = signer().dumps([RELEASE, g.sandbox['start'], changed_rows(g.sandbox['keep'])])
         if len(value) > PIECE * MOST_PIECES:
-            text = 'This demo is full. Choose "Start it again" at the bottom of the page to carry on.'
-            return make_response(jsonify(msg=text) if request.path.startswith('/api/') else text, 413)
+            text = 'This demo copy was full, so it has been reset. Please go back and sign in again.'
+            response, value = make_response(jsonify(msg=text) if request.path.startswith('/api/') else text, 413), ''
         write_cookie(response, value)
     return response
 

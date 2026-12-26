@@ -10,8 +10,8 @@ class Config:
     SANDBOX = bool(os.environ.get('VERCEL') or os.environ.get('SANDBOX'))
     SANDBOX_DIR = os.environ.get('SANDBOX_DIR', '/tmp/parkeasy')
 
-    # Optional: gives the built-in "admin" account a password for normal login.
-    ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD')
+    # Set your own before putting this online with real data.
+    ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD', 'admin123')
 
     SESSION_COOKIE_SAMESITE = 'Lax'
     SESSION_COOKIE_HTTPONLY = True

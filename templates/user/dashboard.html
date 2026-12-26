@@ -1,86 +1,261 @@
 {% extends "base.html" %}
-{% block title %}Park with ParkEasy{% endblock %}
+
+{% block title %}User Dashboard - Parking Management System{% endblock %}
+
 {% block content %}
-<div class="wrap page">
-{% if active_reservation %}
-  <h1>You're in bay {{ active_reservation.spot_number }}, {{ active_reservation.prime_location_name }}</h1>
-  <section class="ticket">
-    <div class="meter" id="meter" data-since="{{ active_reservation.parking_timestamp|iso }}" data-price="{{ active_reservation.price_per_hour }}">
-      <div><p>To pay so far</p><div class="cost num" id="cost">{{ active_reservation.price_per_hour|inr }}</div></div>
-      <dl><dt>Parked for</dt><dd class="num" id="clock">{{ active_reservation|duration }}</dd><dt>Rate</dt><dd>{{ active_reservation.price_per_hour|inr }} an hour</dd><dt>Where</dt><dd>{{ active_reservation.address }}</dd></dl>
-      <form method="post" id="leave" action="{{ url_for('user_release_spot', spot_id=active_reservation.spot_id) }}"><button class="btn stop">Pay and leave</button></form>
+<div class="container-fluid">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h1><i class="bi bi-speedometer2 me-2"></i>My Dashboard</h1>
+        <div class="text-muted">Welcome, {{ session.username }}!</div>
     </div>
-    {% set here = lots|selectattr('prime_location_name', 'equalto', active_reservation.prime_location_name)|first %}
-    <div class="plan" id="plan" data-lot="{{ here.id }}" data-bay="{{ active_reservation.spot_number }}"></div>
-  </section>
-{% else %}
-  <h1>Where are you parking?</h1>
-  <section class="pick">
-    <div class="lots">
-      {% for lot in lots|sort(attribute='id') %}
-      <button class="lot" type="button" aria-pressed="false" data-lot="{{ lot.id }}" data-name="{{ lot.prime_location_name }}" data-price="{{ lot.price_per_hour|inr }}" data-url="{{ url_for('user_book_spot', lot_id=lot.id) }}">
-        <strong>{{ lot.prime_location_name }}</strong><span>{{ lot.address }}<br>{{ lot.price_per_hour|inr }} an hour</span>
-        <span class="free num"><b>{{ lot.available_spots or 0 }}</b>free</span>
-      </button>
-      {% else %}<p>There are no car parks yet.</p>{% endfor %}
+
+    <!-- Active Reservation Alert -->
+    {% if active_reservation %}
+    <div class="alert alert-info alert-dismissible fade show" role="alert">
+        <i class="bi bi-car-front me-2"></i>
+        <strong>Active Parking:</strong> You have an active reservation at {{ active_reservation.prime_location_name }},
+        Spot {{ active_reservation.spot_number }}. Rate: ${{ "%.2f"|format(active_reservation.price_per_hour) }}/hour.
+        <div class="mt-2">
+            <a href="{{ url_for('user_release_spot', spot_id=active_reservation.spot_id) }}"
+                class="btn btn-warning btn-sm"
+                onclick="return confirm('Are you sure you want to release this parking spot?')">
+                <i class="bi bi-box-arrow-right me-1"></i>Release Spot
+            </a>
+        </div>
     </div>
-    <div>
-      <div class="plan" id="plan"></div>
-      <form class="confirm" method="post" id="book"><div aria-live="polite" id="choice">Pick an empty bay on the plan.</div><input type="hidden" name="spot_id" id="spot"><button class="btn" disabled>Park here</button></form>
-    </div>
-  </section>
-{% endif %}
-  <section class="card">
-    <h2>Your visits</h2>
-    <p class="soft" style="margin:6px 0 20px">{{ reservations|length }} so far, {{ reservations|sum(attribute='parking_cost')|inr }} paid.</p>
-    {% if reservations %}
-    <div class="scroll"><table>
-      <thead><tr><th>Car park</th><th>Bay</th><th>Arrived</th><th>Stayed</th><th class="r">Paid</th></tr></thead>
-      <tbody>{% for r in reservations %}<tr><td><strong>{{ r.prime_location_name }}</strong></td><td class="num">{{ r.spot_number }}</td><td><time datetime="{{ r.parking_timestamp|iso }}">{{ r.parking_timestamp }}</time></td><td class="num">{{ r|duration }}</td><td class="r num">{% if r.status == 'active' %}Still parked{% else %}{{ r.parking_cost|inr }}{% endif %}</td></tr>{% endfor %}</tbody>
-    </table></div>
     {% endif %}
-  </section>
+
+    <!-- Statistics Cards -->
+    <div class="row g-4 mb-5">
+        <div class="col-md-4" data-aos="fade-up" data-aos-delay="100">
+            <div class="stat-card glass-card h-100 position-relative overflow-hidden group-hover-effect" data-tilt>
+                <div class="position-absolute top-0 end-0 p-3 opacity-25">
+                    <i class="bi bi-clock-history display-1 text-primary"></i>
+                </div>
+                <div class="stat-content p-2 position-relative z-1">
+                    <div class="d-flex align-items-center mb-3">
+                        <div class="icon-box bg-primary bg-opacity-10 p-3 rounded-circle me-3">
+                            <i class="bi bi-clock-history fs-3 text-primary"></i>
+                        </div>
+                        <h6 class="mb-0 text-muted text-uppercase fw-bold">Total Reservations</h6>
+                    </div>
+                    <div class="d-flex align-items-end">
+                        <h2 class="display-4 fw-bold mb-0 text-primary" id="totalReservations">{{ reservations|length }}
+                        </h2>
+                        <span
+                            class="ms-2 mb-2 badge bg-primary bg-opacity-10 text-primary px-3 rounded-pill fw-medium">Lifetime</span>
+                    </div>
+                    <p class="text-muted mt-3 mb-0 small">Your parking activity</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4" data-aos="fade-up" data-aos-delay="200">
+            <div class="stat-card glass-card h-100 position-relative overflow-hidden group-hover-effect" data-tilt>
+                <div class="position-absolute top-0 end-0 p-3 opacity-25">
+                    <i class="bi bi-wallet2 display-1 text-success"></i>
+                </div>
+                <div class="stat-content p-2 position-relative z-1">
+                    <div class="d-flex align-items-center mb-3">
+                        <div class="icon-box bg-success bg-opacity-10 p-3 rounded-circle me-3">
+                            <i class="bi bi-currency-dollar fs-3 text-success"></i>
+                        </div>
+                        <h6 class="mb-0 text-muted text-uppercase fw-bold">Total Spent</h6>
+                    </div>
+                    <div class="d-flex align-items-end">
+                        <h2 class="display-4 fw-bold mb-0 text-success" id="totalSpent">${{
+                            "%.2f"|format(reservations|sum(attribute='parking_cost') or 0) }}</h2>
+                        <span
+                            class="ms-2 mb-2 badge bg-success bg-opacity-10 text-success px-3 rounded-pill fw-medium">Paid</span>
+                    </div>
+                    <p class="text-muted mt-3 mb-0 small">Cumulative parking fees</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4" data-aos="fade-up" data-aos-delay="300">
+            <div class="stat-card glass-card h-100 position-relative overflow-hidden group-hover-effect" data-tilt>
+                <div class="position-absolute top-0 end-0 p-3 opacity-25">
+                    <i class="bi bi-car-front display-1 text-info"></i>
+                </div>
+                <div class="stat-content p-2 position-relative z-1">
+                    <div class="d-flex align-items-center mb-3">
+                        <div class="icon-box bg-info bg-opacity-10 p-3 rounded-circle me-3">
+                            <i class="bi bi-car-front fs-3 text-info"></i>
+                        </div>
+                        <h6 class="mb-0 text-muted text-uppercase fw-bold">Active Parking</h6>
+                    </div>
+                    <div class="d-flex align-items-end">
+                        <h2 class="display-4 fw-bold mb-0 text-info">{{ '1' if active_reservation else '0' }}</h2>
+                        <span
+                            class="ms-2 mb-2 badge bg-info bg-opacity-10 text-info px-3 rounded-pill fw-medium">Current</span>
+                    </div>
+                    <p class="text-muted mt-3 mb-0 small">Spots currently engaged</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Available Parking Lots -->
+    <div class="card mb-5 border-0 shadow-lg" data-aos="fade-up">
+        <div class="card-header bg-transparent border-0 pt-4 px-4">
+            <h5 class="mb-0 fw-bold"><i class="bi bi-geo-alt me-2 text-primary"></i>Available Parking Lots</h5>
+        </div>
+        <div class="card-body p-4">
+            {% if active_reservation %}
+            <div class="alert alert-warning gradient-border mb-4">
+                <div class="d-flex align-items-center">
+                    <i class="bi bi-exclamation-triangle-fill fs-4 me-3 text-warning"></i>
+                    <div>
+                        <strong>Active Reservation Found!</strong><br>
+                        You already have an active parking reservation. Please release your current spot before booking
+                        a new one.
+                    </div>
+                </div>
+            </div>
+            {% endif %}
+
+            <div class="row g-4">
+                {% for lot in lots %}
+                <div class="col-lg-6" data-aos="zoom-in" data-aos-delay="{{ 100 * loop.index }}">
+                    <div class="parking-lot-card glass-card h-100 position-relative group-hover-effect" data-tilt
+                        data-tilt-max="5" data-tilt-scale="1.02">
+                        <div class="card-body p-4">
+                            <div class="d-flex justify-content-between align-items-start mb-3">
+                                <h5 class="card-title text-primary fw-bold mb-0">
+                                    <i class="bi bi-p-circle-fill me-2"></i>{{ lot.prime_location_name }}
+                                </h5>
+                                <span
+                                    class="badge bg-primary bg-opacity-10 text-primary fs-6 border border-primary border-opacity-25">
+                                    ${{ "%.2f"|format(lot.price_per_hour) }}<small class="text-muted ms-1">/hr</small>
+                                </span>
+                            </div>
+
+                            <p class="card-text text-muted mb-4 small">
+                                <i class="bi bi-geo-alt-fill me-1 text-danger"></i> {{ lot.address }}, {{ lot.pin_code
+                                }}
+                            </p>
+
+                            <div class="row g-3 mb-4">
+                                <div class="col-4 text-center border-end">
+                                    <div class="small text-muted text-uppercase fw-bold" style="font-size: 0.7rem;">
+                                        Capacity</div>
+                                    <div class="fw-bold fs-5">{{ lot.total_spots or 0 }}</div>
+                                </div>
+                                <div class="col-4 text-center border-end">
+                                    <div class="small text-muted text-uppercase fw-bold" style="font-size: 0.7rem;">
+                                        Available</div>
+                                    <div class="fw-bold fs-5 text-success">{{ lot.available_spots or 0 }}</div>
+                                </div>
+                                <div class="col-4 text-center">
+                                    <div class="small text-muted text-uppercase fw-bold" style="font-size: 0.7rem;">
+                                        Occupied</div>
+                                    <div class="fw-bold fs-5 text-warning">{{ lot.occupied_spots or 0 }}</div>
+                                </div>
+                            </div>
+
+                            <!-- Availability Progress Bar -->
+                            <div class="mb-4">
+                                {% set occupancy_percent = ((lot.occupied_spots or 0) / (lot.total_spots or 1) * 100) %}
+                                <div class="d-flex justify-content-between small text-muted mb-1">
+                                    <span>Occupancy</span>
+                                    <span>{{ "%.0f"|format(occupancy_percent) }}%</span>
+                                </div>
+                                <div class="progress" style="height: 6px;">
+                                    <div class="progress-bar bg-gradient-warning" role="progressbar"
+                                        style="width: {{ occupancy_percent }}%"></div>
+                                </div>
+                            </div>
+
+                            {% if not active_reservation and (lot.available_spots or 0) > 0 %}
+                            <a href="{{ url_for('user_book_spot', lot_id=lot.id) }}"
+                                class="btn btn-primary w-100 btn-modern shadow-sm"
+                                onclick="return confirm('Book a parking spot at {{ lot.prime_location_name }}?')">
+                                <i class="bi bi-check-lg me-2"></i>Book This Spot
+                            </a>
+                            {% elif not active_reservation %}
+                            <button class="btn btn-secondary w-100 opacity-75" disabled>
+                                <i class="bi bi-x-circle me-2"></i>Full
+                            </button>
+                            {% else %}
+                            <button class="btn btn-outline-secondary w-100" disabled>
+                                <i class="bi bi-lock me-2"></i>Booking Restricted
+                            </button>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Parking History -->
+    <div class="card border-0 shadow-lg" data-aos="fade-up" data-aos-delay="200">
+        <div class="card-header bg-transparent border-0 pt-4 px-4">
+            <h5 class="mb-0 fw-bold"><i class="bi bi-clock-history me-2 text-primary"></i>Parking History</h5>
+        </div>
+        <div class="card-body">
+            {% if reservations %}
+            <div class="table-responsive">
+                <table class="table table-hover">
+                    <thead>
+                        <tr>
+                            <th>Location</th>
+                            <th>Spot</th>
+                            <th>Parked At</th>
+                            <th>Left At</th>
+                            <th>Duration</th>
+                            <th>Cost</th>
+                            <th>Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for reservation in reservations %}
+                        <tr>
+                            <td>
+                                <div class="fw-semibold">{{ reservation.prime_location_name }}</div>
+                                <small class="text-muted">{{ reservation.address }}</small>
+                            </td>
+                            <td>
+                                <span class="badge bg-light text-dark">{{ reservation.spot_number }}</span>
+                            </td>
+                            <td>{{ reservation.parking_timestamp }}</td>
+                            <td>{{ reservation.leaving_timestamp or '-' }}</td>
+                            <td>
+                                {% if reservation.leaving_timestamp %}
+                                <!-- Calculate duration -->
+                                {% set duration = 'Completed' %}
+                                {{ duration }}
+                                {% else %}
+                                <span class="text-primary">Ongoing</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if reservation.parking_cost %}
+                                <span class="fw-bold">${{ "%.2f"|format(reservation.parking_cost) }}</span>
+                                {% else %}
+                                <span class="text-muted">-</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                {% if reservation.status == 'active' %}
+                                <span class="badge bg-success">Active</span>
+                                {% else %}
+                                <span class="badge bg-secondary">Completed</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="text-center py-5">
+                <i class="bi bi-car-front display-4 text-muted"></i>
+                <h5 class="mt-3 text-muted">No Parking History</h5>
+                <p class="text-muted">Book your first parking spot to see your history here.</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
 </div>
-{% endblock %}
-{% block scripts %}
-<script>
-{
-  const plan = document.getElementById('plan'), load = id => fetch(`/api/lots/${id}/spots`).then(r => r.json());
-  const meter = document.getElementById('meter');
-  if (meter) {
-    const since = new Date(meter.dataset.since), price = +meter.dataset.price, cost = document.getElementById('cost'), clock = document.getElementById('clock');
-    const tick = () => {
-      const s = Math.max(0, (Date.now() - since) / 1000), pad = n => String(n | 0).padStart(2, '0');
-      cost.textContent = '₹' + (Math.max(1, s / 3600) * price).toFixed(2);
-      clock.textContent = `${s / 3600 | 0}:${pad(s / 60 % 60)}:${pad(s % 60)}`;
-    };
-    tick(); setInterval(tick, 1000);
-    const form = document.getElementById('leave');
-    load(plan.dataset.lot).then(bays => {
-      const lot = new Lot(plan, bays);
-      form.addEventListener('submit', async e => { e.preventDefault(); form.querySelector('button').disabled = true; await lot.leave(+plan.dataset.bay); form.submit(); });
-    });
-  } else {
-    const buttons = [...document.querySelectorAll('.lot')], form = document.getElementById('book'), go = form.querySelector('button'), choice = document.getElementById('choice'), spot = document.getElementById('spot');
-    let lot, turn = 0;
-    const open = async b => {
-      const mine = ++turn;
-      buttons.forEach(x => x.setAttribute('aria-pressed', x === b));
-      form.action = b.dataset.url; spot.value = ''; go.disabled = true; choice.textContent = 'Pick an empty bay on the plan.';
-      const bays = await load(b.dataset.lot);
-      if (mine !== turn) return;
-      const fresh = plan.cloneNode(false); document.getElementById('plan').replaceWith(fresh);
-      lot = new Lot(fresh, bays, { onPick: bay => {
-        spot.value = bay.id; go.disabled = false;
-        choice.innerHTML = '<strong></strong><br><span class="soft"></span>';
-        choice.querySelector('strong').textContent = `Bay ${bay.number}, ${b.dataset.name}`; choice.querySelector('span').textContent = `${b.dataset.price} an hour`;
-      } });
-      if (innerWidth < 900 && b.dataset.tapped) fresh.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
-    };
-    buttons.forEach(b => b.onclick = () => { b.dataset.tapped = 1; open(b); });
-    if (buttons[0]) open(buttons[0]);
-    form.addEventListener('submit', async e => { e.preventDefault(); go.disabled = true; choice.textContent = 'Parking…'; await lot.arrive(lot.picked, true); form.submit(); });
-  }
-}
-</script>
 {% endblock %}

@@ -1,16 +1,31 @@
 import sqlite3
 from werkzeug.security import generate_password_hash, check_password_hash
-from datetime import datetime, timedelta
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 import os
 
 from seed import seed
 
+TIMEZONE = ZoneInfo(os.environ.get('PARKING_TIMEZONE', 'Asia/Kolkata'))
+
+
+def local_times(rows, *columns):
+    """The database keeps UTC. Pages should show the time on the driver's own clock."""
+    result = [dict(row) for row in rows]
+    for row in result:
+        for column in columns:
+            if row[column]:
+                moment = datetime.fromisoformat(row[column]).replace(tzinfo=timezone.utc)
+                row[column] = moment.astimezone(TIMEZONE).strftime('%Y-%m-%d %H:%M:%S')
+    return result
+
+
 class Database:
     """SQLite access. The public demo passes `connect`, which gives each visitor their own data."""
 
-    def __init__(self, path, admin_hash=lambda: '!', connect=None):
+    def __init__(self, path, admin_password, connect=None):
         self.path = path
-        self.admin_hash = admin_hash
+        self.admin_password = admin_password
         self.connect = connect
 
     def get_connection(self):
@@ -87,7 +102,7 @@ class Database:
         
         conn.commit()
         
-        seed(conn, self.admin_hash(), when)
+        seed(conn, generate_password_hash(self.admin_password), when)
 
 class User:
     def __init__(self, db):
@@ -131,7 +146,7 @@ class User:
         conn = self.db.get_connection()
         cursor = conn.cursor()
         cursor.execute('SELECT id, username, email, role, created_at FROM users ORDER BY created_at DESC')
-        users = cursor.fetchall()
+        users = local_times(cursor.fetchall(), 'created_at')
         conn.close()
         return users
 
@@ -276,7 +291,7 @@ class ParkingSpot:
             WHERE ps.lot_id = ?
             ORDER BY ps.spot_number
         ''', (lot_id,))
-        spots = cursor.fetchall()
+        spots = local_times(cursor.fetchall(), 'parking_timestamp')
         conn.close()
         return spots
     
@@ -376,7 +391,7 @@ class Reservation:
             WHERE r.user_id = ?
             ORDER BY r.parking_timestamp DESC
         ''', (user_id,))
-        reservations = cursor.fetchall()
+        reservations = local_times(cursor.fetchall(), 'parking_timestamp', 'leaving_timestamp')
         conn.close()
         return reservations
     
@@ -405,18 +420,6 @@ class Reservation:
             JOIN users u ON r.user_id = u.id
             ORDER BY r.parking_timestamp DESC
         ''')
-        reservations = cursor.fetchall()
+        reservations = local_times(cursor.fetchall(), 'parking_timestamp', 'leaving_timestamp')
         conn.close()
         return reservations
-
-    def daily_takings(self, days=14):
-        """Money taken per day, oldest first, with empty days filled in."""
-        conn = self.db.get_connection()
-        rows = dict(conn.execute("""
-            SELECT date(leaving_timestamp), SUM(parking_cost) FROM reservations
-            WHERE status = 'completed' GROUP BY 1
-        """).fetchall())
-        conn.close()
-        today = datetime.utcnow().date()
-        window = [today - timedelta(days=d) for d in range(days - 1, -1, -1)]
-        return [{'day': d, 'total': rows.get(d.isoformat()) or 0} for d in window]

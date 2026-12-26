@@ -2,6 +2,8 @@
 import random
 from datetime import datetime, timedelta
 
+from werkzeug.security import generate_password_hash
+
 LOTS = [
     ('Station Road', 'Opposite platform 1', '302006', 40, 24),
     ('Sector 17 Plaza', 'Basement level', '160017', 60, 36),
@@ -20,14 +22,14 @@ def stamp(moment):
     return moment.strftime('%Y-%m-%d %H:%M:%S')
 
 
-def seed(conn, admin_hash='!', when=None):
-    """'!' is not a valid hash, so sample accounts can't be signed into with a password."""
+def seed(conn, admin_hash, when=None):
+    """You can sign in as admin and driver. '!' is not a valid hash, so the other accounts can't be used."""
     rng, now = random.Random(17), when or datetime.utcnow()
     conn.execute("INSERT INTO users (username, email, password_hash, role, created_at) VALUES ('admin', 'admin@example.com', ?, 'admin', ?)",
                  (admin_hash, stamp(now - timedelta(days=90))))
     for i, name in enumerate(DRIVERS):
-        conn.execute("INSERT INTO users (username, email, password_hash, role, created_at) VALUES (?, ?, '!', 'user', ?)",
-                     (name, f'{name}@example.com', stamp(now - timedelta(days=60 - i, hours=i))))
+        conn.execute("INSERT INTO users (username, email, password_hash, role, created_at) VALUES (?, ?, ?, 'user', ?)",
+                     (name, f'{name}@example.com', generate_password_hash('driver123') if name == 'driver' else '!', stamp(now - timedelta(days=60 - i, hours=i))))
     drivers = list(range(3, len(DRIVERS) + 2))
     rng.shuffle(drivers)
 
